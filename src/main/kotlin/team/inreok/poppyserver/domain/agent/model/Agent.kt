@@ -11,18 +11,41 @@ class Agent private constructor(
     platformValue: String,
     registeredAtValue: Instant,
     lastHeartbeatAtValue: Instant?,
+    credentialDigestValue: String?,
 ) {
     val name: String = requireNotBlank(nameValue, "agentName")
-    val agentVersion: String = requireNotBlank(agentVersionValue, "agentVersion")
-    val sdkVersion: String = requireNotBlank(sdkVersionValue, "sdkVersion")
-    val platform: String = requireNotBlank(platformValue, "platform")
+    var agentVersion: String = requireNotBlank(agentVersionValue, "agentVersion")
+        private set
+    var sdkVersion: String = requireNotBlank(sdkVersionValue, "sdkVersion")
+        private set
+    var platform: String = requireNotBlank(platformValue, "platform")
+        private set
     val registeredAt: Instant = registeredAtValue
 
     var lastHeartbeatAt: Instant? = lastHeartbeatAtValue
         private set
 
+    private var credentialDigestValue: String? = credentialDigestValue
+
+    val credentialDigest: String?
+        get() = credentialDigestValue
+
     fun recordHeartbeat(at: Instant) {
         lastHeartbeatAt = at
+    }
+
+    fun refreshRegistrationMetadata(
+        agentVersion: String,
+        sdkVersion: String,
+        platform: String,
+    ) {
+        this.agentVersion = requireNotBlank(agentVersion, "agentVersion")
+        this.sdkVersion = requireNotBlank(sdkVersion, "sdkVersion")
+        this.platform = requireNotBlank(platform, "platform")
+    }
+
+    fun rotateCredential(digest: String) {
+        credentialDigestValue = requireNotBlank(digest, "credentialDigest")
     }
 
     companion object {
@@ -32,6 +55,7 @@ class Agent private constructor(
             sdkVersion: String,
             platform: String,
             registeredAt: Instant,
+            credentialDigest: String? = null,
         ): Agent = Agent(
             id = UUID.randomUUID(),
             nameValue = name,
@@ -40,6 +64,7 @@ class Agent private constructor(
             platformValue = platform,
             registeredAtValue = registeredAt,
             lastHeartbeatAtValue = null,
+            credentialDigestValue = credentialDigest,
         )
 
         fun restore(
@@ -50,6 +75,7 @@ class Agent private constructor(
             platform: String,
             registeredAt: Instant,
             lastHeartbeatAt: Instant?,
+            credentialDigest: String? = null,
         ): Agent = Agent(
             id = id,
             nameValue = name,
@@ -58,6 +84,7 @@ class Agent private constructor(
             platformValue = platform,
             registeredAtValue = registeredAt,
             lastHeartbeatAtValue = lastHeartbeatAt,
+            credentialDigestValue = credentialDigest,
         )
 
         private fun requireNotBlank(value: String, field: String): String {

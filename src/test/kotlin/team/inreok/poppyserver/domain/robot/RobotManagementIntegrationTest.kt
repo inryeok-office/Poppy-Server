@@ -1,11 +1,15 @@
 package team.inreok.poppyserver.domain.robot
 
 import java.util.UUID
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
@@ -14,12 +18,15 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import team.inreok.poppyserver.domain.robot.infrastructure.RobotJpaRepository
 import team.inreok.poppyserver.infrastructure.PostgresIntegrationTest
+import team.inreok.poppyserver.support.AdminSessionCookieTestConfiguration
+import team.inreok.poppyserver.support.AdminSessionTestSupport
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import kotlin.test.assertEquals
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(AdminSessionCookieTestConfiguration::class)
 class RobotManagementIntegrationTest : PostgresIntegrationTest() {
 
     @Autowired
@@ -30,6 +37,14 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
 
     @Autowired
     lateinit var robotJpaRepository: RobotJpaRepository
+
+    @Autowired
+    lateinit var jdbcTemplate: JdbcTemplate
+
+    @BeforeEach
+    fun openAdminSession() {
+        AdminSessionTestSupport.insertValidSession(jdbcTemplate)
+    }
 
     @Test
     fun `Robot을 등록하고 명시한 capability와 nullable 참조를 저장한다`() {
@@ -65,7 +80,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/admin/robots")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}"),
+                .content("{}")
+                .with(csrf().asHeader()),
         )
             .andExpect(status().isBadRequest)
             .andExpect(jsonPath("$.success").value(false))
@@ -75,7 +91,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             post("/api/v1/admin/robots")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(registrationJson("중복-대상-${UUID.randomUUID()}", agentId = agentId)),
+                .content(registrationJson("중복-대상-${UUID.randomUUID()}", agentId = agentId))
+                .with(csrf().asHeader()),
         )
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.error.code").value("ROBOT_ALREADY_REGISTERED"))
@@ -95,7 +112,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             patch("/api/v1/admin/robots/$id")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(updateJson(alias, operationStatus = "READY")),
+                .content(updateJson(alias, operationStatus = "READY"))
+                .with(csrf().asHeader()),
         ).andExpect(status().isOk)
 
         mockMvc.perform(get("/api/v1/admin/robots?status=READY"))
@@ -122,7 +140,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             patch("/api/v1/admin/robots/$id")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(updateJson("수정-완료", firmwareVersion = "1.2.3", sdkVersion = "2.0.0", operationStatus = "READY")),
+                .content(updateJson("수정-완료", firmwareVersion = "1.2.3", sdkVersion = "2.0.0", operationStatus = "READY"))
+                .with(csrf().asHeader()),
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.alias").value("수정-완료"))
@@ -142,7 +161,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             patch("/api/v1/admin/robots/$id")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"alias":"부분 수정 완료"}"""),
+                .content("""{"alias":"부분 수정 완료"}""")
+                .with(csrf().asHeader()),
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.alias").value("부분 수정 완료"))
@@ -152,7 +172,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             patch("/api/v1/admin/robots/$id")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"capabilities":[]}"""),
+                .content("""{"capabilities":[]}""")
+                .with(csrf().asHeader()),
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.capabilities").isEmpty)
@@ -168,7 +189,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             patch("/api/v1/admin/robots/$id")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"capabilities":[{"code":"MOVE","status":"VERIFIED"}]}"""),
+                .content("""{"capabilities":[{"code":"MOVE","status":"VERIFIED"}]}""")
+                .with(csrf().asHeader()),
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.capabilities[0].code").value("MOVE"))
@@ -180,7 +202,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             patch("/api/v1/admin/robots/${UUID.randomUUID()}")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(updateJson("없는-로봇")),
+                .content(updateJson("없는-로봇"))
+                .with(csrf().asHeader()),
         )
             .andExpect(status().isNotFound)
             .andExpect(jsonPath("$.error.code").value("ROBOT_NOT_FOUND"))
@@ -188,7 +211,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         mockMvc.perform(
             patch("/api/v1/admin/robots/${UUID.randomUUID()}")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{}"),
+                .content("{}")
+                .with(csrf().asHeader()),
         ).andExpect(status().isBadRequest)
     }
 
@@ -202,7 +226,8 @@ class RobotManagementIntegrationTest : PostgresIntegrationTest() {
         val result = mockMvc.perform(
             post("/api/v1/admin/robots")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(registrationJson(alias, agentId, safetyProfileId, capabilities, isExternal)),
+                .content(registrationJson(alias, agentId, safetyProfileId, capabilities, isExternal))
+                .with(csrf().asHeader()),
         )
             .andReturn()
         return objectMapper.readTree(result.response.contentAsString).also {

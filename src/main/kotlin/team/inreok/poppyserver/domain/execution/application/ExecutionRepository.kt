@@ -7,4 +7,10 @@ interface ExecutionRepository {
     fun save(execution: Execution): Execution
 
     fun findById(id: UUID): Execution?
+
+    fun findByIdForAllocation(id: UUID): Execution?
+
+    fun findByIdForStatusUpdate(id: UUID): Execution?
+
+    fun findActiveBySessionId(sessionId: UUID): Execution?
 }

@@ -12,10 +12,12 @@ import jakarta.validation.constraints.NotNull
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.JsonNode
 import team.inreok.poppyserver.domain.agent.application.AgentManagementService
@@ -25,6 +27,14 @@ import team.inreok.poppyserver.domain.agent.application.HeartbeatRobotCommand
 import team.inreok.poppyserver.domain.agent.application.RegisterAgentCommand
 import team.inreok.poppyserver.domain.agent.application.RegisterAgentRobotCommand
 import team.inreok.poppyserver.domain.agent.model.Agent
+import team.inreok.poppyserver.domain.execution.application.AgentExecutionDelivery
+import team.inreok.poppyserver.domain.execution.application.AgentExecutionDeliveryService
+import team.inreok.poppyserver.domain.execution.application.AgentExecutionStatusService
+import team.inreok.poppyserver.domain.execution.application.ActiveExecutionReport
+import team.inreok.poppyserver.domain.execution.application.ExecutionRecoveryReport
+import team.inreok.poppyserver.domain.execution.application.ExecutionStatusReport
+import team.inreok.poppyserver.domain.execution.application.ReportExecutionStatus
+import team.inreok.poppyserver.domain.execution.application.ReportExecutionStatusCommand
 import team.inreok.poppyserver.domain.robot.model.RobotConnectionStatus
 import team.inreok.poppyserver.domain.robot.model.RobotOperationStatus
 import team.inreok.poppyserver.global.error.ApplicationException
@@ -36,6 +46,8 @@ import team.inreok.poppyserver.global.response.ApiResponse
 @RequestMapping("/api/v1/internal/agents")
 class AgentController(
     private val agentManagementService: AgentManagementService,
+    private val agentExecutionDeliveryService: AgentExecutionDeliveryService,
+    private val agentExecutionStatusService: AgentExecutionStatusService,
 ) {
     @PostMapping("/register")
     fun register(
@@ -60,6 +72,52 @@ class AgentController(
             ),
         )
     }
+
+    @GetMapping("/{agentId}/executions/next")
+    fun nextExecution(
+        @PathVariable agentId: UUID,
+        @RequestParam robotId: UUID,
+    ): ApiResponse<AgentExecutionNextResponse> = ApiResponse.success(
+        AgentExecutionNextResponse(
+            execution = agentExecutionDeliveryService.findNext(agentId, robotId)?.toResponse(),
+        ),
+    )
+
+    @PostMapping("/{agentId}/executions/{executionId}/status")
+    fun reportExecutionStatus(
+        @PathVariable agentId: UUID,
+        @PathVariable executionId: UUID,
+        @Valid @RequestBody request: AgentExecutionStatusRequest,
+    ): ApiResponse<AgentExecutionStatusResponse> = ApiResponse.success(
+        agentExecutionStatusService.report(agentId, executionId, request.toCommand()).toResponse(),
+    )
+
+    @GetMapping("/{agentId}/executions/{executionId}/status")
+    fun getExecutionStatus(
+        @PathVariable agentId: UUID,
+        @PathVariable executionId: UUID,
+        @RequestParam robotId: UUID,
+    ): ApiResponse<AgentExecutionStatusResponse> = ApiResponse.success(
+        agentExecutionStatusService.find(agentId, executionId, robotId).toResponse(),
+    )
+
+    @GetMapping("/{agentId}/robots/{robotId}/active-execution")
+    fun getActiveExecution(
+        @PathVariable agentId: UUID,
+        @PathVariable robotId: UUID,
+    ): ApiResponse<AgentActiveExecutionResponse> = ApiResponse.success(
+        AgentActiveExecutionResponse(
+            activeExecution = agentExecutionStatusService.findActive(agentId, robotId)?.toResponse(),
+        ),
+    )
+
+    @PostMapping("/{agentId}/robots/{robotId}/active-execution/recover")
+    fun recoverActiveExecution(
+        @PathVariable agentId: UUID,
+        @PathVariable robotId: UUID,
+    ): ApiResponse<AgentExecutionRecoveryResponse> = ApiResponse.success(
+        agentExecutionStatusService.recoverActive(agentId, robotId).toResponse(),
+    )
 }
 
 data class AgentRegistrationRequest(
@@ -125,6 +183,7 @@ data class AgentRegistrationResponse(
     val agentId: UUID,
     val registeredAt: LocalDateTime,
     val acceptedRobotIds: List<UUID>,
+    val agentToken: String,
 )
 
 data class AgentHeartbeatResponse(
@@ -132,10 +191,92 @@ data class AgentHeartbeatResponse(
     val acceptedAt: LocalDateTime,
 )
 
+data class AgentExecutionNextResponse(
+    val execution: AgentExecutionResponse?,
+)
+
+data class AgentExecutionResponse(
+    val executionId: UUID,
+    val robotId: UUID,
+    val status: String,
+    val protocolVersion: Int,
+    val commandPayload: String,
+)
+
+data class AgentExecutionStatusRequest(
+    @field:NotNull val robotId: UUID?,
+    @field:NotBlank val status: String?,
+) {
+    fun toCommand(): ReportExecutionStatusCommand {
+        val requestedStatus = try {
+            ReportExecutionStatus.valueOf(requireNotNull(status))
+        } catch (_: IllegalArgumentException) {
+            throw ApplicationException(ErrorCode.EXECUTION_STATUS_UNSUPPORTED)
+        }
+        return ReportExecutionStatusCommand(
+            robotId = requireNotNull(robotId),
+            status = requestedStatus,
+        )
+    }
+}
+
+data class AgentExecutionStatusResponse(
+    val executionId: UUID,
+    val robotId: UUID,
+    val status: String,
+)
+
+data class AgentActiveExecutionResponse(
+    val activeExecution: ActiveExecutionResponse?,
+)
+
+data class ActiveExecutionResponse(
+    val executionId: UUID,
+    val robotId: UUID,
+    val status: String,
+)
+
+data class AgentExecutionRecoveryResponse(
+    val robotId: UUID,
+    val executionId: UUID?,
+    val previousStatus: String?,
+    val status: String?,
+    val action: String,
+)
+
 private fun AgentRegistrationResult.toResponse(): AgentRegistrationResponse = AgentRegistrationResponse(
     agentId = agent.id,
     registeredAt = agent.registeredAt.toUtcLocalDateTime(),
     acceptedRobotIds = acceptedRobotIds,
+    agentToken = agentToken,
+)
+
+private fun AgentExecutionDelivery.toResponse(): AgentExecutionResponse = AgentExecutionResponse(
+    executionId = executionId,
+    robotId = robotId,
+    status = status.name,
+    protocolVersion = protocolVersion,
+    commandPayload = commandPayload,
+)
+
+private fun ExecutionStatusReport.toResponse(): AgentExecutionStatusResponse = AgentExecutionStatusResponse(
+    executionId = executionId,
+    robotId = robotId,
+    status = status.name,
+)
+
+private fun ActiveExecutionReport.toResponse(): ActiveExecutionResponse = ActiveExecutionResponse(
+    executionId = executionId,
+    robotId = robotId,
+    status = status.name,
+)
+
+private fun ExecutionRecoveryReport.toResponse(): AgentExecutionRecoveryResponse = AgentExecutionRecoveryResponse(
+    robotId = robotId,
+    executionId = executionId,
+    previousStatus = previousStatus?.name,
+    status = status?.name,
+    action = action.name,
 )
 
 private fun Instant.toUtcLocalDateTime(): LocalDateTime = atZone(ZoneOffset.UTC).toLocalDateTime()
